@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>碳足跡計算器</title>
+
+  <!-- Bootstrap 5 CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous" />
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    body {
+      background: linear-gradient(135deg, #e0f7fa, #a5d6a7);
+      padding: 40px 20px;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    .card {
+      max-width: 760px;
+      margin: 0 auto;
+      border: none;
+      border-radius: 15px;
+      overflow: hidden;
+      box-shadow: 0 10px 20px rgba(0, 0, 0, 0.15);
+    }
+    .card-header {
+      background: linear-gradient(90deg, #4CAF50, #2196F3);
+      color: white;
+      text-align: center;
+      padding: 20px;
+    }
+    .card-body { padding: 30px; }
+
+    .btn-calculate {
+      background: #4CAF50;
+      border: none;
+      font-weight: bold;
+      transition: transform 0.2s;
+    }
+    .btn-calculate:hover { transform: scale(1.03); }
+
+    #chatBox {
+      background: #ffffff;
+      border: 1px solid rgba(0,0,0,0.1);
+      border-radius: 12px;
+      padding: 14px;
+      height: 260px;
+      overflow-y: auto;
+    }
+    .msg {
+      padding: 10px 12px;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      white-space: pre-wrap;
+      line-height: 1.35;
+    }
+    .msg.user {
+      background: rgba(33,150,243,0.10);
+      border: 1px solid rgba(33,150,243,0.15);
+      margin-left: 12%;
+    }
+    .msg.bot {
+      background: rgba(76,175,80,0.10);
+      border: 1px solid rgba(76,175,80,0.15);
+      margin-right: 12%;
+    }
+
+    .chart-container {
+      position: relative;
+      height: 220px;
+      margin-top: 18px;
+    }
+
+    .footer {
+      text-align: center;
+      margin-top: 18px;
+      color: #666;
+      font-size: 0.9em;
+    }
+    .small-note { color: #666; font-size: 0.9em; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="card-header">
+        <h1 class="mb-0">碳足跡計算器</h1>
+        <p class="lead mb-0">用一句話輸入活動，立即估算並追蹤趨勢</p>
+      </div>
+
+      <div class="card-body">
+        <!-- Chat style UI -->
+        <div class="mb-3">
+          <label class="form-label fw-bold">對話輸入</label>
+          <div id="chatBox" class="mb-2"></div>
+
+          <div class="input-group">
+            <input id="chatInput" class="form-control form-control-lg" placeholder="例如：電力 30、開車 12、飛機 800、牛肉 0.5" />
+            <button class="btn btn-calculate btn-lg" onclick="handleChat()">送出</button>
+          </div>
+
+          <div class="small-note mt-2">
+            支援活動：電力( kWh )、開車( 公里 )、飛機( 公里 )、牛肉( 公斤 )。格式：活動 空格 數值
+          </div>
+        </div>
+
+        <!-- Quick selector (optional helper) -->
+        <div class="row g-2 mb-3">
+          <div class="col-md-6">
+            <label for="activity" class="form-label fw-bold">快速選擇</label>
+            <select id="activity" class="form-select form-select-lg">
+              <option value="">-- 請選擇 --</option>
+              <option value="電力">電力 (kWh)</option>
+              <option value="開車">開車 (公里)</option>
+              <option value="飛機">飛機 (公里)</option>
+              <option value="牛肉">牛肉 (公斤)</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label for="value" class="form-label fw-bold">數量</label>
+            <input type="number" id="value" class="form-control form-control-lg" placeholder="例如：100" min="0" step="0.1">
+          </div>
+        </div>
+        <button class="btn btn-calculate btn-lg w-100" onclick="calculateFromForm()">用快速選擇計算</button>
+
+        <!-- Charts -->
+        <div class="chart-container mt-4">
+          <canvas id="co2BarChart"></canvas>
+        </div>
+
+        <div class="chart-container mt-4">
+          <canvas id="co2TrendChart"></canvas>
+        </div>
+
+        <!-- Help -->
+        <div class="accordion mt-4" id="helpAccordion">
+          <div class="accordion-item">
+            <h2 class="accordion-header">
+              <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse"
+                data-bs-target="#collapseHelp" aria-expanded="false" aria-controls="collapseHelp">
+                使用說明
+              </button>
+            </h2>
+            <div id="collapseHelp" class="accordion-collapse collapse" data-bs-parent="#helpAccordion">
+              <div class="accordion-body">
+                <ul class="list-group list-group-flush">
+                  <li class="list-group-item">電力：0.5 kg CO₂e/kWh</li>
+                  <li class="list-group-item">開車：0.2 kg CO₂e/km</li>
+                  <li class="list-group-item">飛機：0.15 kg CO₂e/km</li>
+                  <li class="list-group-item">牛肉：27 kg CO₂e/kg</li>
+                </ul>
+                <p class="mt-3 mb-0">提示：一棵樹一年約吸收 20 kg CO₂。資料來源文字請你在報告中改成「引用某某機構/文獻」並附上連結或書目。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 d-flex gap-2">
+          <button class="btn btn-outline-dark" onclick="exportHistory()">匯出紀錄 (JSON)</button>
+          <button class="btn btn-outline-danger" onclick="clearHistory()">清除紀錄</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      © 2025 碳足跡計算器
+    </div>
+  </div>
+
+  <!-- Bootstrap JS -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+    integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
+    crossorigin="anonymous"></script>
+
+  <script>
+    // ======= 設定 =======
+    const FACTORS = {
+      '電力': { factor: 0.5, unit: 'kWh', advice: '可以從更換 LED、把空調調高 1-2 度、關閉待機電源開始。' },
+      '開車': { factor: 0.2, unit: '公里', advice: '可改搭大眾運輸、共乘，或把多段短行程合併成一趟。' },
+      '飛機': { factor: 0.15, unit: '公里', advice: '若可替代，優先高鐵/客運；必要飛行可選直飛並減少轉機。' },
+      '牛肉': { factor: 27, unit: '公斤', advice: '可用豆類、雞肉或魚類替代部分牛肉，減碳效果非常顯著。' }
+    };
+
+    const DAILY_LIMIT = 6; // kg CO2e/day 建議上限（你原本寫 6，我保留）
+    const STORAGE_KEY = 'co2_history_v1';
+
+    // ======= 工具：讀寫歷史 =======
+    function loadHistory() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+    function saveHistory(history) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    }
+
+    function todayStr() {
+      const d = new Date();
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    // ======= Chat UI =======
+    function appendMsg(text, who) {
+      const box = document.getElementById('chatBox');
+      const div = document.createElement('div');
+      div.className = `msg ${who}`;
+      div.innerText = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function parseChatInput(input) {
+      // 允許格式：活動 空格 數值，例如：開車 12
+      const s = (input || '').trim();
+      if (!s) return null;
+
+      // 嘗試用空白分割
+      const parts = s.split(/\s+/);
+      if (parts.length < 2) return null;
+
+      const activity = parts[0];
+      const value = parseFloat(parts[1]);
+
+      if (!FACTORS[activity] || isNaN(value) || value <= 0) return null;
+      return { activity, value };
+    }
+
+    function handleChat() {
+      const inputEl = document.getElementById('chatInput');
+      const text = inputEl.value;
+      inputEl.value = '';
+
+      appendMsg(text, 'user');
+
+      const parsed = parseChatInput(text);
+      if (!parsed) {
+        appendMsg('我看不懂這句，請用格式：活動 空格 數值（例如：開車 12）', 'bot');
+        return;
+      }
+
+      const { activity, value } = parsed;
+      const result = calculateAndRecord(activity, value);
+      appendMsg(result.reply, 'bot');
+
+      renderCharts(result.co2);
+    }
+
+    // ======= 表單計算（保留你原本操作習慣） =======
+    function calculateFromForm() {
+      const activity = document.getElementById('activity').value;
+      const value = parseFloat(document.getElementById('value').value);
+
+      if (!activity || isNaN(value) || value <= 0) {
+        appendMsg('請先選擇活動並輸入有效正數。', 'bot');
+        return;
+      }
+
+      appendMsg(`活動：${activity}，數量：${value}`, 'user');
+
+      const result = calculateAndRecord(activity, value);
+      appendMsg(result.reply, 'bot');
+
+      renderCharts(result.co2);
+    }
+
+    // ======= 核心：計算 + 記錄 =======
+    function calculateAndRecord(activity, value) {
+      const meta = FACTORS[activity];
+      const co2 = value * meta.factor;
+
+      // trees (一年吸收 20kg) 你原本用 trees=co2/20，但那其實是「一年樹」概念
+      // 我保留但用更保守描述：需要多少棵樹「一年」吸收這次排放
+      const trees = co2 / 20;
+
+      let status = '';
+      if (co2 > DAILY_LIMIT) status = `注意：單次估算已高於每日建議上限 ${DAILY_LIMIT} kg CO2e。`;
+
+      const reply =
+`活動：${activity}
+數量：${value} ${meta.unit}
+估算排放：${co2.toFixed(2)} kg CO2e
+抵銷概念：需要約 ${trees.toFixed(2)} 棵樹一年吸收
+${status}
+建議：${meta.advice}`;
+
+      // 記錄到本機
+      const history = loadHistory();
+      history.push({
+        ts: Date.now(),
+        date: todayStr(),
+        activity,
+        value,
+        unit: meta.unit,
+        factor: meta.factor,
+        co2: Number(co2.toFixed(4))
+      });
+      saveHistory(history);
+
+      return { co2, reply };
+    }
+
+    // ======= 圖表 =======
+    let barChart, trendChart;
+
+    function renderCharts(latestCo2) {
+      renderBar(latestCo2);
+      renderTrend();
+    }
+
+    function renderBar(latestCo2) {
+      const ctx = document.getElementById('co2BarChart').getContext('2d');
+
+      if (barChart) barChart.destroy();
+
+      barChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['本次碳排', `每日建議上限 (${DAILY_LIMIT} kg)`],
+          datasets: [{
+            label: 'CO2e (kg)',
+            data: [Number(latestCo2.toFixed(2)), DAILY_LIMIT],
+            borderWidth: 1
+          }]
+        },
+        options: {
+          scales: { y: { beginAtZero: true } },
+          plugins: { legend: { display: false } },
+          animation: { duration: 800 }
+        }
+      });
+    }
+
+    function renderTrend() {
+      const ctx = document.getElementById('co2TrendChart').getContext('2d');
+      const history = loadHistory();
+
+      // 彙總近 7 天（包含今天）
+      const days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        days.push(`${yyyy}-${mm}-${dd}`);
+      }
+
+      const totals = days.map(day =>
+        history.filter(x => x.date === day).reduce((sum, x) => sum + (x.co2 || 0), 0)
+      );
+
+      if (trendChart) trendChart.destroy();
+
+      trendChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: days,
+          datasets: [{
+            label: '每日 CO2e (kg)',
+            data: totals.map(v => Number(v.toFixed(2))),
+            tension: 0.3
+          }]
+        },
+        options: {
+          scales: { y: { beginAtZero: true } },
+          plugins: { legend: { display: true } },
+          animation: { duration: 800 }
+        }
+      });
+    }
+
+    // ======= 匯出/清除 =======
+    function exportHistory() {
+      const history = loadHistory();
+      const blob = new Blob([JSON.stringify(history, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'co2_history.json';
+      a.click();
+
+      URL.revokeObjectURL(url);
+      appendMsg('已匯出紀錄（JSON）。', 'bot');
+    }
+
+    function clearHistory() {
+      localStorage.removeItem(STORAGE_KEY);
+      appendMsg('已清除所有本機紀錄。', 'bot');
+      renderCharts(0);
+    }
+
+    // 初始化
+    window.addEventListener('DOMContentLoaded', () => {
+      appendMsg('你可以直接輸入：電力 30 / 開車 12 / 飛機 800 / 牛肉 0.5', 'bot');
+      renderCharts(0);
+    });
+  </script>
+</body>
+</html>
